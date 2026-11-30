@@ -234,14 +234,21 @@
         <dependency>
             <groupId>org.mariadb.jdbc</groupId>
             <artifactId>mariadb-java-client</artifactId>
-            <version>3.3.3</version>
+            <version>3.5.7</version>
             <scope>compile</scope>
+        </dependency>
+
+        <!-- Keep the Java 8-compatible JNA stack previously bundled through MariaDB Connector/J. -->
+        <dependency>
+            <groupId>com.github.waffle</groupId>
+            <artifactId>waffle-jna</artifactId>
+            <version>3.3.0</version>
         </dependency>
 
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <version>42.7.4</version>
+            <version>42.7.15</version>
             <scope>compile</scope>
         </dependency>
     </dependencies>
