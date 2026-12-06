@@ -1,4 +1,6 @@
 import hashlib
+import io
+from unittest.mock import patch
 import json
 import os
 from pathlib import Path
@@ -111,6 +113,32 @@ class PrepareReleaseTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.prepare()
 
+    def test_sqlite_staging_preserves_verified_upstream_bytes(self):
+        artifact = self.prepare()
+        fixture = io.BytesIO()
+        with zipfile.ZipFile(fixture, "w") as jar:
+            jar.writestr("org/sqlite/JDBC.class", b"fixture")
+            jar.writestr("org/sqlite/native/Linux/x86_64/libsqlitejdbc.so", b"native")
+        data = fixture.getvalue()
+        digest = hashlib.sha256(data).hexdigest()
+        stage = PREPARE["stage_sqlite"]
+        with patch.dict(stage.__globals__, {"SQLITE_SHA256": digest,
+                                             "urlopen": lambda *a, **k: io.BytesIO(data)}):
+            sqlite = stage(artifact.parent)
+        self.assertEqual(sqlite.read_bytes(), data)
+        self.assertEqual(sqlite.with_suffix(".jar.sha256").read_text(),
+                         f"{digest}  {sqlite.name}\n")
+        with self.assertRaises(FileExistsError):
+            stage(artifact.parent)
+
+    def test_sqlite_staging_rejects_wrong_hash(self):
+        artifact = self.prepare()
+        stage = PREPARE["stage_sqlite"]
+        with patch.dict(stage.__globals__, {"urlopen": lambda *a, **k: io.BytesIO(b"wrong")}):
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                stage(artifact.parent)
+        self.assertFalse(any(artifact.parent.glob("sqlite-*")))
+
 
 class PublishReleaseTest(unittest.TestCase):
     def setUp(self):
@@ -120,6 +148,9 @@ class PublishReleaseTest(unittest.TestCase):
         jar = self.directory / 'MySQLDriver-1.0.jar'
         jar.write_bytes(b'exact-build-output')
         jar.with_suffix('.jar.sha256').write_text(hashlib.sha256(jar.read_bytes()).hexdigest() + '  ' + jar.name + '\n')
+        sqlite = self.directory / PREPARE['SQLITE_FILE']
+        sqlite.write_bytes(b'exact-sqlite-runtime-fixture')
+        sqlite.with_suffix('.jar.sha256').write_text(hashlib.sha256(sqlite.read_bytes()).hexdigest() + '  ' + sqlite.name + '\n')
         self.log = self.directory / 'calls.jsonl'
         self.stub = self.directory / 'gh'
         self.stub.write_text('''#!/usr/bin/env python3
@@ -178,7 +209,7 @@ elif args[:2] != ['release', 'edit']:
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([args[0] for args in calls], ['api', 'api', 'release', 'api', 'release'])
         create = calls[2]
-        self.assertEqual(create[:5], ['release', 'create', 'v1.0', 'MySQLDriver-1.0.jar', 'MySQLDriver-1.0.jar.sha256'])
+        self.assertEqual(create[:7], ['release', 'create', 'v1.0', 'MySQLDriver-1.0.jar', 'MySQLDriver-1.0.jar.sha256', PREPARE['SQLITE_FILE'], PREPARE['SQLITE_FILE'] + '.sha256'])
         self.assertIn('--draft', create)
         self.assertIn('--verify-tag', create)
         self.assertIn('--draft=false', calls[-1])
