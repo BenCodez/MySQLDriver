@@ -1,0 +1,78 @@
+name: Velocity MySQL acceptance
+
+on:
+  workflow_call:
+    inputs:
+      artifact-id:
+        description: Exact staged MySQLDriver artifacts from the build job
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  velocity-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4.6@sha256:869218921e61d6c3c89820955d63cca42971f0e3e6c1e2792247bbd944ebc6e9
+        env:
+          MYSQL_DATABASE: votes
+          MYSQL_USER: velocity
+          MYSQL_PASSWORD: integration-test
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: BenCodez/VotingPlugin
+          ref: 8a7bd57cb61880d2caa555efbf7bf9f5dc30412c
+          path: consumer
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: consumer/VotingPlugin/pom.xml
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          path: release-assets
+          merge-multiple: true
+      - name: Build the Velocity consumer and fetch the pinned proxy
+        run: |
+          mvn -B -ntp -f consumer/VotingPlugin/pom.xml -DskipTests package
+          digest=fb599cbda6a6d01decce5e281f71f51cae7cacffcfafca32a09601f407b0583e
+          curl -fsSL --retry 3 --user-agent 'MySQLDriver-CI (https://github.com/BenCodez/MySQLDriver)' \
+            "https://fill-data.papermc.io/v1/objects/$digest/velocity-3.4.0-566.jar" -o velocity.jar
+          echo "$digest  velocity.jar" | sha256sum --check
+      - name: Verify automatic installation, restart, and staged MySQL provider
+        env:
+          MYSQL_DATABASE: votes
+          MYSQL_USER: velocity
+          MYSQL_PWD: integration-test
+          MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+          # Approved by the pinned VotingPlugin consumer.
+          APPROVED_DRIVER_SHA256: 8c86a9664e6f30d3394b8fb6fd04c1adcc8388d2a01724cb4015fe0a67329e54
+        run: |
+          (cd release-assets && sha256sum --check MySQLDriver-*.jar.sha256)
+          python3 .github/tests/velocity/acceptance.py velocity.jar \
+            consumer/VotingPlugin/target/VotingPlugin.jar release-assets/MySQLDriver-*.jar "$RUNNER_TEMP/velocity"
+      - name: Retain proxy logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: velocity-mysql-logs
+          path: ${{ runner.temp }}/velocity/*/*.log
+          if-no-files-found: ignore
+          retention-days: 7
