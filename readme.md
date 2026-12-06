@@ -3,6 +3,23 @@
 Bundles JDBC drivers for MySQL, MariaDB and PostgreSQL in a plugin for Spigot,
 BungeeCord and Velocity.
 
+## Optional SQLite runtime distribution
+
+GitHub release builds also stage the complete, unmodified upstream Xerial
+`sqlite-jdbc-3.53.4.0.jar` (all upstream native targets) and its SHA-256
+checksum as separate assets. The build checks the exact pinned upstream digest
+`bcb1f51e36f940867e83342f9efbf5968ac44a6bef4d397bb4af7b17b45cd2fb`.
+The regular MySQLDriver plugin JAR, JDBC services and Maven build remain unchanged.
+
+This asset is a JDBC **library**, not a Bukkit plugin or a NeoForge/Fabric mod.
+Do not drop it into a plugins or mods directory. For VotingPlugin's existing
+verified native preparation path, it can be pre-provisioned as
+`<VotingPlugin data directory>/libraries/sqlite-jdbc-3.53.4.0.jar`.
+Other consumers must provide the appropriate classloader or loader-managed
+dependency themselves. Use a versioned release and independently pin the digest.
+No release version is bumped by this change; publish the assets in the next
+reviewed versioned release.
+
 ## Build
 
 Use JDK 21 and Maven 3.9:
@@ -36,9 +53,10 @@ creation to trusted maintainers using the repository's chosen tag rules.
    The button is available once this workflow is merged into `master`.
 4. The workflow validates the branch and version, builds and verifies the actual
    shaded JAR, stages `MySQLDriver-<version>.jar` and
-   `MySQLDriver-<version>.jar.sha256`, and retains that exact pair as a run artifact
+   `MySQLDriver-<version>.jar.sha256`, plus the SQLite runtime and its checksum,
+   and retains those exact files as a run artifact
    for 30 days. A separate publishing job creates `v<version>` at the exact built
-   commit, uploads both files to a draft release, checks the tag again, and only
+   commit, uploads all four files to a draft release, checks the tag again, and only
    then publishes. Watch that run finish, then find the assets under **Releases**.
 
 No local Git commands or extra token secret are needed for the web flow. It uses
