@@ -45,14 +45,39 @@ def write_config(work, game_port, backend_port, proxy_port):
     return config
 
 
+def install_mysql_probe(work, libraries, mods):
+    fixture = Path(__file__).with_name("mysql")
+    classes = work / "mysql-probe-classes"
+    descriptor = classes / "META-INF/neoforge.mods.toml"
+    descriptor.parent.mkdir(parents=True)
+    shutil.copyfile(fixture / descriptor.name, descriptor)
+    loader, = (libraries / "net/neoforged/fancymodloader/loader").glob("*/*.jar")
+    dist_api, = (libraries / "net/neoforged/mergetool").glob("*/*-api.jar")
+    classpath = os.pathsep.join(map(str, (loader, dist_api)))
+    subprocess.run(["javac", "-proc:none", "-cp", classpath, "-d", str(classes),
+                    str(fixture / "MySqlProbe.java")], check=True)
+    subprocess.run(["jar", "--create", "--file", str(mods / "jdbc-acceptance.jar"),
+                    "-C", str(classes), "."], check=True)
+
+
+def check_driver_origin(classes, driver, name, nested):
+    with classes.open() as loaded:
+        source = next((line.strip() for line in loaded if f" {name} source: " in line), "")
+    if f"/mods/{driver.name}%" not in source or f"/META-INF/jarjar/{nested}-" not in source:
+        raise AssertionError(f"Unexpected {name} source in {classes}: {source!r}")
+    print(source, flush=True)
+
+
 @contextlib.contextmanager
-def running_server(work, boot, driver):
+def running_server(work, boot, driver, mysql_probe_id):
     log_path = work / f"boot-{boot}.log"
     with log_path.open("w") as log:
         classes = work / f"boot-{boot}-classes.log"
         server = subprocess.Popen(["java", "-Xms512m", "-Xmx1800m",
                                    f"-Xlog:class+load=info:file={classes.name}", NEOFORGE_ARGS, "nogui"],
-                                  cwd=work, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+                                  cwd=work, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+                                  env={**os.environ, "JDBC_PROBE_BOOT": str(boot),
+                                       "JDBC_PROBE_ID": mysql_probe_id or ""})
         try:
             deadline = time.monotonic() + 300
             while time.monotonic() < deadline:
@@ -63,11 +88,14 @@ def running_server(work, boot, driver):
                 time.sleep(0.5)
             else:
                 raise TimeoutError(f"VotingPlugin did not start; see {log_path}")
-            with classes.open() as loaded:
-                source = next((line.strip() for line in loaded if " org.sqlite.JDBC source: " in line), "")
-            if f"/mods/{driver.name}%" not in source or "/META-INF/jarjar/sqlite-jdbc-" not in source:
-                raise AssertionError(f"Unexpected JDBC source in {classes}: {source!r}")
-            print(source, flush=True)
+            check_driver_origin(classes, driver, "org.sqlite.JDBC", "sqlite-jdbc")
+            if mysql_probe_id:
+                check_driver_origin(classes, driver, "com.mysql.cj.jdbc.Driver", "mysql-connector-j")
+                marker = f"NeoForge MySQL verified on boot {boot} for {mysql_probe_id} "
+                evidence = next((line for line in log_path.read_text().splitlines() if marker in line), "")
+                if not evidence:
+                    raise AssertionError(f"MySQL consumer did not verify its transaction; see {log_path}")
+                print(evidence, flush=True)
             yield
             server.stdin.write(b"stop\n")
             server.stdin.flush()
@@ -124,7 +152,11 @@ def main():
     parser.add_argument("driver", type=Path, help="staged NeoForge-MySQLDriver-<version>.jar release asset")
     parser.add_argument("votingplugin", type=Path, help="VotingPlugin mod jar without SQLite")
     parser.add_argument("work", type=Path, help="new directory for this run and its server logs")
+    parser.add_argument("--mysql", action="store_true", help="also run the MySQL consumer against MYSQL_TEST_URL")
     args = parser.parse_args()
+    mysql_settings = ("MYSQL_TEST_URL", "MYSQL_TEST_USER", "MYSQL_TEST_PASSWORD")
+    if args.mysql and not all(os.environ.get(key) for key in mysql_settings):
+        parser.error("--mysql requires MYSQL_TEST_URL, MYSQL_TEST_USER and MYSQL_TEST_PASSWORD")
     if not re.fullmatch(r"NeoForge-MySQLDriver-[0-9]+\.[0-9]+(?:\.[0-9]+)?\.jar", args.driver.name):
         parser.error("pass the staged NeoForge-MySQLDriver-<version>.jar release asset")
     work = args.work.resolve()
@@ -139,6 +171,9 @@ def main():
         shutil.copyfile(source, installed)
         with installed.open("rb") as jar:
             print(f"{installed.name} SHA-256 {hashlib.file_digest(jar, 'sha256').hexdigest()}", flush=True)
+    mysql_probe_id = str(uuid.uuid4()) if args.mysql else None
+    if args.mysql:
+        install_mysql_probe(work, libraries, mods)
     game_port, backend_port, proxy_port = local_ports()
     config = write_config(work, game_port, backend_port, proxy_port)
 
@@ -150,10 +185,10 @@ def main():
     first, second = str(uuid.uuid4()), str(uuid.uuid4())
     send = ["java", "-cp", classpath, "SendVotes", str(config), str(backend_port), str(proxy_port), player_id]
 
-    with running_server(work, 1, driver):
+    with running_server(work, 1, driver, mysql_probe_id):
         subprocess.run([*send, first], check=True, timeout=45)
         check_votes(config, player_id, [first])
-    with running_server(work, 2, driver):
+    with running_server(work, 2, driver, mysql_probe_id):
         check_votes(config, player_id, [first])
         subprocess.run([*send, first, second], check=True, timeout=60)
     check_votes(config, player_id, [first, second])

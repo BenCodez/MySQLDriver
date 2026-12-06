@@ -1,4 +1,4 @@
-name: NeoForge SQLite acceptance
+name: NeoForge JDBC acceptance
 
 on:
   workflow_call:
@@ -21,6 +21,19 @@ jobs:
   dedicated-server:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: acceptance
+          MYSQL_USER: acceptance
+          MYSQL_PASSWORD: acceptance
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -62,11 +75,15 @@ jobs:
           echo '8c88092ff8761e60331e09cc45fd1e0b78a2f281132e07f8a81ad21d1bf81a0b  installer.jar' | sha256sum -c -
           mkdir -p installation
           java -jar installer.jar --installServer installation
-      - name: Verify votes across restart and startup without the provider
+      - name: Verify MySQL and SQLite across a dedicated server restart
+        env:
+          MYSQL_TEST_URL: jdbc:mysql://127.0.0.1:${{ job.services.mysql.ports['3306'] }}/acceptance?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=10000
+          MYSQL_TEST_USER: acceptance
+          MYSQL_TEST_PASSWORD: acceptance
         run: |
           python3 .github/tests/neoforge/acceptance.py "$RUNNER_TEMP/installation" \
             MySQLDriver/target/release/NeoForge-MySQLDriver-*.jar consumer/VotingPlugin/target/VotingPlugin.jar \
-            "$RUNNER_TEMP/acceptance"
+            "$RUNNER_TEMP/acceptance" --mysql
       - name: Retain server and JDBC class-loading logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -79,6 +96,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-neoforge-mods
-          path: ${{ runner.temp }}/acceptance/mods/*.jar
+          path: |
+            ${{ runner.temp }}/acceptance/mods/VotingPlugin.jar
+            ${{ runner.temp }}/acceptance/mods/NeoForge-MySQLDriver-*.jar
           if-no-files-found: error
           retention-days: 30

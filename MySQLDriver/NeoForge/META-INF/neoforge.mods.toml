@@ -5,8 +5,8 @@ license="All Rights Reserved"
 [[mods]]
 modId="mysqldriver"
 version="${project.version}"
-displayName="MySQLDriver SQLite Provider"
-description="Supplies SQLite JDBC to NeoForge mods."
+displayName="MySQLDriver"
+description="Supplies MySQL and SQLite JDBC drivers to NeoForge mods."
 
 [[dependencies.mysqldriver]]
 modId="neoforge"

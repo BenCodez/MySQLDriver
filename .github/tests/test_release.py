@@ -24,7 +24,8 @@ class PrepareReleaseTest(unittest.TestCase):
         (self.project / 'target').mkdir()
         (self.project / 'pom.xml').write_text(
             '<project xmlns="http://maven.apache.org/POM/4.0.0"><version>1.0</version>'
-            '<properties><sqlite.version>3.53.4.0</sqlite.version></properties></project>'
+            '<properties><sqlite.version>3.53.4.0</sqlite.version><neoforge.mysql.version>26.10.0</neoforge.mysql.version>'
+            '<neoforge.protobuf.version>4.36.1</neoforge.protobuf.version></properties></project>'
         )
         self.entries = {entry: b'bytecode' for entry in PREPARE['PLUGIN_CLASSES']}
         self.entries.update({name.replace('.', '/') + '.class': b'bytecode' for name in PREPARE['DRIVERS']})
@@ -36,23 +37,44 @@ class PrepareReleaseTest(unittest.TestCase):
             'bungee.yml': b'name: MySQLDriver\nversion: "1.0"\n',
             'velocity-plugin.json': b'{"id":"mysqldriver","version":"1.0"}',
         })
-        self.nested = 'META-INF/jarjar/sqlite-jdbc-3.53.4.0.jar'
-        library = {
-            'identifier': {'group': 'org.xerial', 'artifact': 'sqlite-jdbc'},
-            'version': {'artifactVersion': '3.53.4.0', 'range': '[3.53.4.0]'},
-            'path': self.nested,
-        }
-        payload = io.BytesIO()
-        with zipfile.ZipFile(payload, 'w') as jar:
-            jar.writestr('META-INF/maven/org.xerial/sqlite-jdbc/pom.properties', b'version=3.53.4.0\n')
-            for name, data in self.entries.items():
-                if name.startswith(('org/sqlite/', 'META-INF/maven/org.xerial/')):
-                    jar.writestr(name, data)
+        self.libraries = [
+            ('org.xerial', 'sqlite-jdbc', '3.53.4.0', {
+                **{name: data for name, data in self.entries.items() if name.startswith('org/sqlite/')},
+                'META-INF/maven/org.xerial/sqlite-jdbc/pom.properties': b'version=3.53.4.0',
+                'META-INF/services/java.sql.Driver': b'org.sqlite.JDBC',
+            }),
+            ('com.mysql', 'mysql-connector-j', '26.10.0', {
+                'com/mysql/cj/jdbc/Driver.class': b'bytecode',
+                'META-INF/MANIFEST.MF': b'Bundle-Version: 26.10.0',
+                'META-INF/services/java.sql.Driver': b'com.mysql.cj.jdbc.Driver',
+            }),
+            ('com.google.protobuf', 'protobuf-java', '4.36.1', {
+                'com/google/protobuf/MessageLite.class': b'bytecode',
+                'META-INF/MANIFEST.MF': b'Bundle-Version: 4.36.1',
+            }),
+        ]
         self.mod_entries = {
+            'META-INF/MANIFEST.MF': b'Manifest-Version: 1.0',
             'META-INF/neoforge.mods.toml': b'[[mods]]\nmodId="mysqldriver"\nversion="1.0"\n',
-            'META-INF/jarjar/metadata.json': json.dumps({'jars': [library]}),
-            self.nested: payload.getvalue(),
         }
+        metadata = []
+        for group, artifact, version, entries in self.libraries:
+            path = f'META-INF/jarjar/{artifact}-{version}.jar'
+            metadata.append({
+                'identifier': {'group': group, 'artifact': artifact},
+                'version': {'artifactVersion': version, 'range': f'[{version}]'},
+                'path': path,
+                'isObfuscated': False,
+            })
+            payload = io.BytesIO()
+            with zipfile.ZipFile(payload, 'w') as jar:
+                for name, data in entries.items():
+                    jar.writestr(name, data)
+            self.mod_entries[path] = payload.getvalue()
+            resolved = self.project / 'target/neoforge' / path
+            resolved.parent.mkdir(parents=True, exist_ok=True)
+            resolved.write_bytes(payload.getvalue())
+        self.mod_entries['META-INF/jarjar/metadata.json'] = json.dumps({'jars': metadata})
 
     def prepare(self, tag='v1.0'):
         with zipfile.ZipFile(self.project / 'target/MySQLDriver.jar', 'w') as jar:
@@ -104,10 +126,31 @@ class PrepareReleaseTest(unittest.TestCase):
                          hashlib.sha256(mod.read_bytes()).hexdigest() + '  ' + mod.name + '\n')
 
     def test_missing_nested_driver_stops_release_staging(self):
-        del self.mod_entries[self.nested]
-        with self.assertRaises(KeyError):
-            self.prepare()
+        for _, artifact, version, _ in self.libraries:
+            path = f'META-INF/jarjar/{artifact}-{version}.jar'
+            saved = self.mod_entries.pop(path)
+            with self.subTest(artifact=artifact), self.assertRaises(KeyError):
+                self.prepare()
+            self.mod_entries[path] = saved
         self.assertFalse((self.project / 'target/release').exists())
+
+    def test_nested_dependency_must_match_resolved_bytes(self):
+        path = 'META-INF/jarjar/mysql-connector-j-26.10.0.jar'
+        self.mod_entries[path] += b'changed'
+        with self.assertRaisesRegex(ValueError, 'original Maven copy of mysql-connector-j'):
+            self.prepare()
+
+    def test_extra_jar_and_wrong_metadata_are_rejected(self):
+        self.mod_entries['META-INF/jarjar/unexpected.jar'] = b'other dependency'
+        with self.assertRaisesRegex(ValueError, 'Unexpected files'):
+            self.prepare()
+        del self.mod_entries['META-INF/jarjar/unexpected.jar']
+        path = 'META-INF/jarjar/metadata.json'
+        metadata = json.loads(self.mod_entries[path])
+        metadata['jars'][1]['version']['range'] = '[9,)'
+        self.mod_entries[path] = json.dumps(metadata)
+        with self.assertRaisesRegex(ValueError, 'metadata.*mysql-connector-j'):
+            self.prepare()
 
     def test_branch_build_checks_assets_without_a_tag(self):
         self.assertTrue(self.prepare('').is_file())

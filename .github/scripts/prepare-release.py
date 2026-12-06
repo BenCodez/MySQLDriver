@@ -56,28 +56,52 @@ def select_tag(project, event, ref, requested_version=""):
     return ""
 
 
-def validate_neoforge(source, version, sqlite_version):
-    with zipfile.ZipFile(source) as mod:
+def validate_neoforge(project, version):
+    target = project / "target"
+    properties = ET.parse(project / "pom.xml").find("{*}properties")
+    libraries = (
+        ("org.xerial", "sqlite-jdbc", properties.findtext("{*}sqlite.version"),
+         ("org/sqlite/JDBC.class", *SQLITE_NATIVE_PATHS)),
+        ("com.mysql", "mysql-connector-j", properties.findtext("{*}neoforge.mysql.version"),
+         ("com/mysql/cj/jdbc/Driver.class",)),
+        ("com.google.protobuf", "protobuf-java", properties.findtext("{*}neoforge.protobuf.version"),
+         ("com/google/protobuf/MessageLite.class",)),
+    )
+    with zipfile.ZipFile(target / "MySQLDriver-neoforge.jar") as mod:
         descriptor = tomllib.loads(mod.read("META-INF/neoforge.mods.toml").decode())
         if not any(entry["modId"] == "mysqldriver" and entry["version"] == version
                    for entry in descriptor["mods"]):
             raise ValueError("NeoForge mod ID or version mismatch")
-        if any(name in mod.namelist() for name in ("plugin.yml", "bungee.yml", "velocity-plugin.json")):
-            raise ValueError("NeoForge provider contains a plugin descriptor")
-        libraries = json.loads(mod.read("META-INF/jarjar/metadata.json"))["jars"]
-        if len(libraries) != 1:
-            raise ValueError("Expected exactly one NeoForge SQLite library")
-        library = libraries[0]
-        if (library["identifier"] != {"group": "org.xerial", "artifact": "sqlite-jdbc"}
-                or library["version"]["artifactVersion"] != sqlite_version):
-            raise ValueError("NeoForge SQLite dependency does not match the Maven dependency")
-        with zipfile.ZipFile(io.BytesIO(mod.read(library["path"]))) as driver:
-            properties = driver.read("META-INF/maven/org.xerial/sqlite-jdbc/pom.properties").decode().splitlines()
-            if f"version={sqlite_version}" not in properties:
-                raise ValueError("NeoForge nested SQLite version mismatch")
-            required = ("org/sqlite/JDBC.class", *SQLITE_NATIVE_PATHS)
-            if any(driver.getinfo(path).file_size == 0 for path in required) or driver.testzip():
-                raise ValueError("Incomplete nested SQLite driver")
+        metadata = json.loads(mod.read("META-INF/jarjar/metadata.json"))["jars"]
+        if len(metadata) != len(libraries):
+            raise ValueError("Unexpected NeoForge Jar-in-Jar dependencies")
+        expected_files = ["META-INF/MANIFEST.MF", "META-INF/neoforge.mods.toml", "META-INF/jarjar/metadata.json"]
+        for group, artifact, library_version, required in libraries:
+            path = f"META-INF/jarjar/{artifact}-{library_version}.jar"
+            expected_files.append(path)
+            expected = {
+                "identifier": {"group": group, "artifact": artifact},
+                "version": {"range": f"[{library_version}]", "artifactVersion": library_version},
+                "path": path, "isObfuscated": False,
+            }
+            if expected not in metadata:
+                raise ValueError(f"NeoForge metadata does not match the Maven dependency {artifact}")
+            payload = mod.read(path)
+            if payload != (target / "neoforge" / path).read_bytes():
+                raise ValueError(f"NeoForge does not contain the original Maven copy of {artifact}")
+            with zipfile.ZipFile(io.BytesIO(payload)) as nested:
+                if any(nested.getinfo(name).file_size == 0 for name in required) or nested.testzip():
+                    raise ValueError(f"Incomplete NeoForge library: {artifact}")
+                if artifact == "sqlite-jdbc":
+                    version_record = f"META-INF/maven/{group}/{artifact}/pom.properties"
+                    version_line = f"version={library_version}"
+                else:
+                    version_record = "META-INF/MANIFEST.MF"
+                    version_line = f"Bundle-Version: {library_version}"
+                if version_line not in nested.read(version_record).decode().splitlines():
+                    raise ValueError(f"NeoForge nested version mismatch: {artifact}")
+        if sorted(info.filename for info in mod.infolist() if not info.is_dir()) != sorted(expected_files):
+            raise ValueError("Unexpected files in the NeoForge provider")
 
 
 def prepare(project, tag=""):
@@ -112,8 +136,7 @@ def prepare(project, tag=""):
             raise ValueError(f"Velocity plugin version must match Maven version {version}")
 
     neoforge = project / "target/MySQLDriver-neoforge.jar"
-    sqlite_version = ET.parse(project / "pom.xml").findtext("{*}properties/{*}sqlite.version")
-    validate_neoforge(neoforge, version, sqlite_version)
+    validate_neoforge(project, version)
     destination = project / "target/release"
     destination.mkdir()  # Refuse stale output; Maven clean creates a fresh target.
     plugin = destination / f"MySQLDriver-{version}.jar"

@@ -5,6 +5,18 @@
       "version": { "range": "[${sqlite.version}]", "artifactVersion": "${sqlite.version}" },
       "path": "META-INF/jarjar/sqlite-jdbc-${sqlite.version}.jar",
       "isObfuscated": false
+    },
+    {
+      "identifier": { "group": "com.mysql", "artifact": "mysql-connector-j" },
+      "version": { "range": "[${neoforge.mysql.version}]", "artifactVersion": "${neoforge.mysql.version}" },
+      "path": "META-INF/jarjar/mysql-connector-j-${neoforge.mysql.version}.jar",
+      "isObfuscated": false
+    },
+    {
+      "identifier": { "group": "com.google.protobuf", "artifact": "protobuf-java" },
+      "version": { "range": "[${neoforge.protobuf.version}]", "artifactVersion": "${neoforge.protobuf.version}" },
+      "path": "META-INF/jarjar/protobuf-java-${neoforge.protobuf.version}.jar",
+      "isObfuscated": false
     }
   ]
 }

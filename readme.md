@@ -16,7 +16,9 @@ missing or incompatible driver must be reported rather than changing storage.
 
 On a Minecraft 1.21.1 dedicated server running NeoForge and Java 21, put
 `NeoForge-MySQLDriver-<version>.jar` alongside VotingPlugin in `mods/` and
-restart. This mod supplies SQLite JDBC. The separate `MySQLDriver-<version>.jar`
+restart. This mod supplies SQLite JDBC and MySQL Connector/J 26.10.0 for
+MySQL Server 8.4 and later. The separate
+`MySQLDriver-<version>.jar`
 supplies all four drivers on Bukkit and proxies and belongs in `plugins/`.
 
 The published v1.0 release predates NeoForge support. Until the first release
@@ -24,11 +26,14 @@ with a NeoForge asset, the [PR builds](https://github.com/BenCodez/MySQLDriver/a
 provide the tested pair in the `verified-neoforge-mods` artifact.
 
 The NeoForge mod ID is `mysqldriver`. Its `lowcodefml` descriptor registers a
-mod with no Java entry point. NeoForge discovers the original Xerial JAR through
-its Jar-in-Jar metadata. Consumer mods can load `org.sqlite.JDBC` and open a
-`jdbc:sqlite:` connection through their own class loader. Xerial extracts the
-native library on the first connection. The mod contains the driver and its
-native libraries, so the database can start offline.
+mod with no Java entry point. NeoForge loads the upstream drivers through its
+Jar-in-Jar metadata. A consumer mod can use `org.sqlite.JDBC` with a
+`jdbc:sqlite:` URL or `com.mysql.cj.jdbc.Driver` with a `jdbc:mysql:` URL.
+The provider opens a connection only when a consumer requests one.
+
+VotingPlugin’s NeoForge player storage uses SQLite. Its native library is
+included and loads on the first connection, so an installed provider works
+offline. Other mods can use Connector/J with their configured MySQL server.
 
 ## Build
 
