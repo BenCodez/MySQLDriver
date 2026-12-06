@@ -44,6 +44,7 @@ class PrepareReleaseTest(unittest.TestCase):
         }
         payload = io.BytesIO()
         with zipfile.ZipFile(payload, 'w') as jar:
+            jar.writestr('META-INF/maven/org.xerial/sqlite-jdbc/pom.properties', b'version=3.53.4.0\n')
             for name, data in self.entries.items():
                 if name.startswith(('org/sqlite/', 'META-INF/maven/org.xerial/')):
                     jar.writestr(name, data)

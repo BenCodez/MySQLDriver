@@ -1,0 +1,66 @@
+name: NeoForge SQLite acceptance
+
+on:
+  pull_request:
+    paths:
+      - 'MySQLDriver/**'
+      - '.github/tests/neoforge/**'
+      - '.github/workflows/neoforge-sqlite.yml'
+  workflow_dispatch:
+    inputs:
+      votingplugin_ref:
+        description: 'VotingPlugin commit to test with the provider'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dedicated-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: BenCodez/VotingPlugin
+          # Candidate in VotingPlugin #1788. Update when the consumer's storage contract changes.
+          ref: ${{ inputs.votingplugin_ref || '8a7bd57cb61880d2caa555efbf7bf9f5dc30412c' }}
+          path: consumer
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            MySQLDriver/pom.xml
+            consumer/VotingPlugin/pom.xml
+      - name: Build both production jars
+        run: |
+          mvn -B -ntp -f MySQLDriver/pom.xml -DskipTests package
+          mvn -B -ntp -f consumer/VotingPlugin/pom.xml -DskipTests package
+      - name: Install NeoForge 21.1.211 for Minecraft 1.21.1
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --show-error --silent --location --retry 3 --output installer.jar \
+            https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.211/neoforge-21.1.211-installer.jar
+          echo '8c88092ff8761e60331e09cc45fd1e0b78a2f281132e07f8a81ad21d1bf81a0b  installer.jar' | sha256sum -c -
+          mkdir -p installation
+          java -jar installer.jar --installServer installation
+      - name: Verify authenticated votes across a dedicated server restart
+        run: |
+          python3 .github/tests/neoforge/acceptance.py "$RUNNER_TEMP/installation" \
+            MySQLDriver/target/MySQLDriver-neoforge.jar consumer/VotingPlugin/target/VotingPlugin.jar \
+            "$RUNNER_TEMP/acceptance"
+      - name: Retain both server logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: neoforge-sqlite-logs
+          path: ${{ runner.temp }}/acceptance/boot-*.log
+          if-no-files-found: ignore
+          retention-days: 7

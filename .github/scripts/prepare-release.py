@@ -72,7 +72,8 @@ def validate_neoforge(source, version, sqlite_version):
                 or library["version"]["artifactVersion"] != sqlite_version):
             raise ValueError("NeoForge SQLite dependency does not match the Maven dependency")
         with zipfile.ZipFile(io.BytesIO(mod.read(library["path"]))) as driver:
-            if driver.read("META-INF/maven/org.xerial/sqlite-jdbc/VERSION").decode().strip() != sqlite_version:
+            properties = driver.read("META-INF/maven/org.xerial/sqlite-jdbc/pom.properties").decode().splitlines()
+            if f"version={sqlite_version}" not in properties:
                 raise ValueError("NeoForge nested SQLite version mismatch")
             required = ("org/sqlite/JDBC.class", *SQLITE_NATIVE_PATHS)
             if any(driver.getinfo(path).file_size == 0 for path in required) or driver.testzip():
