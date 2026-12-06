@@ -1,24 +1,21 @@
 # MySQLDriver
 
-Bundles JDBC drivers for MySQL, MariaDB and PostgreSQL in a plugin for Spigot,
-BungeeCord and Velocity.
+Bundles JDBC drivers for MySQL, MariaDB, PostgreSQL and SQLite in a plugin for Spigot,
+Paper/Folia, BungeeCord and Velocity.
 
-## Optional SQLite runtime distribution
+SQLite JDBC 3.53.4.0 and its native binaries are packaged in MySQLDriver, not
+in consuming plugins. No SQLite connection or native extraction is started by
+MySQLDriver's entry points; Xerial loads the appropriate native when a consumer
+opens its first SQLite connection. Consumers must be able to see the provider's
+classes (declare the appropriate optional plugin dependency and verify JDBC class
+identity). Prefer an already available platform SQLite driver; installing this
+plugin is optional for servers that already provide a compatible driver. A
+missing or incompatible driver must be reported rather than changing storage.
 
-GitHub release builds also stage the complete, unmodified upstream Xerial
-`sqlite-jdbc-3.53.4.0.jar` (all upstream native targets) and its SHA-256
-checksum as separate assets. The build checks the exact pinned upstream digest
-`bcb1f51e36f940867e83342f9efbf5968ac44a6bef4d397bb4af7b17b45cd2fb`.
-The regular MySQLDriver plugin JAR, JDBC services and Maven build remain unchanged.
-
-This asset is a JDBC **library**, not a Bukkit plugin or a NeoForge/Fabric mod.
-Do not drop it into a plugins or mods directory. For VotingPlugin's existing
-verified native preparation path, it can be pre-provisioned as
-`<VotingPlugin data directory>/libraries/sqlite-jdbc-3.53.4.0.jar`.
-Other consumers must provide the appropriate classloader or loader-managed
-dependency themselves. Use a versioned release and independently pin the digest.
-No release version is bumped by this change; publish the assets in the next
-reviewed versioned release.
+NeoForge/Fabric require their own loader-compatible provider and are not covered
+by these Bukkit/proxy descriptors. Do not install the Bukkit/proxy JAR as a mod.
+A loader-specific SQLite provider belongs in this repository, with real-server
+acceptance before any consumer advertises mod-loader support.
 
 ## Build
 
@@ -53,10 +50,9 @@ creation to trusted maintainers using the repository's chosen tag rules.
    The button is available once this workflow is merged into `master`.
 4. The workflow validates the branch and version, builds and verifies the actual
    shaded JAR, stages `MySQLDriver-<version>.jar` and
-   `MySQLDriver-<version>.jar.sha256`, plus the SQLite runtime and its checksum,
-   and retains those exact files as a run artifact
+   `MySQLDriver-<version>.jar.sha256`, and retains that exact pair as a run artifact
    for 30 days. A separate publishing job creates `v<version>` at the exact built
-   commit, uploads all four files to a draft release, checks the tag again, and only
+   commit, uploads both files to a draft release, checks the tag again, and only
    then publishes. Watch that run finish, then find the assets under **Releases**.
 
 No local Git commands or extra token secret are needed for the web flow. It uses
@@ -67,7 +63,7 @@ accepted only when it resolves to the exact commit built by this run.
 The web flow does not change project versions for you: commit and merge all four
 version updates first. The workflow checks that the Maven version, requested
 version/tag and all packaged plugin descriptors agree, and that all three plugin
-entry points, JDBC drivers and service providers are present. Only manual runs
+entry points, all four JDBC drivers, SQLite native targets and JDBC service providers are present. Only manual runs
 from `master` and version-tag pushes can publish; ordinary PR and `master` push
 builds cannot. Write permission is granted only to the publishing job.
 
