@@ -1,8 +1,8 @@
 name: MySQLDriver
 main: com.bencodez.mysqldriver.spigot.DriverPluginSpigot
-version: 1.0
+version: 1.1
 api-version: "1.13"
 author: BenCodez
-description: Bundles JDBC drivers (MySQL/MariaDB/PostgreSQL) for plugins that depend on it.
+description: Bundles JDBC drivers (MySQL/MariaDB/PostgreSQL/SQLite) for plugins that depend on it.
 load: STARTUP
-
+folia-supported: true

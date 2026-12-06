@@ -1,0 +1,23 @@
+modLoader="lowcodefml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="mysqldriver"
+version="${project.version}"
+displayName="MySQLDriver"
+description="Supplies MySQL and SQLite JDBC drivers to NeoForge mods."
+
+[[dependencies.mysqldriver]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.mysqldriver]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"

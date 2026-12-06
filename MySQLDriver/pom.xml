@@ -5,13 +5,18 @@
 
     <groupId>com.bencodez</groupId>
     <artifactId>MySQLDriver</artifactId>
-    <version>1.0</version>
+    <version>1.1</version>
     <name>MySQLDriver</name>
 
     <properties>
         <maven.compiler.source>1.8</maven.compiler.source>
         <maven.compiler.target>1.8</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <sqlite.version>3.53.4.0</sqlite.version>
+        <neoforge.mysql.version>26.10.0</neoforge.mysql.version>
+        <!-- Connector/J's required dependency for the X Protocol. -->
+        <neoforge.protobuf.version>4.36.1</neoforge.protobuf.version>
+        <neoforge.output>${project.build.directory}/neoforge</neoforge.output>
     </properties>
 
     <distributionManagement>
@@ -79,6 +84,79 @@
                     <target>1.8</target>
                     <finalName>${project.name}</finalName>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>neoforge-provider</id>
+                        <goals><goal>jar</goal></goals>
+                        <configuration>
+                            <classifier>neoforge</classifier>
+                            <classesDirectory>${neoforge.output}</classesDirectory>
+                            <includes>
+                                <include>META-INF/neoforge.mods.toml</include>
+                                <include>META-INF/jarjar/metadata.json</include>
+                                <include>META-INF/jarjar/sqlite-jdbc-${sqlite.version}.jar</include>
+                                <include>META-INF/jarjar/mysql-connector-j-${neoforge.mysql.version}.jar</include>
+                                <include>META-INF/jarjar/protobuf-java-${neoforge.protobuf.version}.jar</include>
+                            </includes>
+                            <archive><addMavenDescriptor>false</addMavenDescriptor></archive>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.3.1</version>
+                <executions>
+                    <execution>
+                        <id>neoforge-metadata</id>
+                        <phase>process-resources</phase>
+                        <goals><goal>copy-resources</goal></goals>
+                        <configuration>
+                            <outputDirectory>${neoforge.output}</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>NeoForge</directory>
+                                    <filtering>true</filtering>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.8.1</version>
+                <executions>
+                    <execution>
+                        <id>neoforge-jdbc-libraries</id>
+                        <phase>prepare-package</phase>
+                        <goals><goal>copy</goal></goals>
+                        <configuration>
+                            <outputDirectory>${neoforge.output}/META-INF/jarjar</outputDirectory>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>org.xerial</groupId>
+                                    <artifactId>sqlite-jdbc</artifactId>
+                                    <version>${sqlite.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.mysql</groupId>
+                                    <artifactId>mysql-connector-j</artifactId>
+                                    <version>${neoforge.mysql.version}</version>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.google.protobuf</groupId>
+                                    <artifactId>protobuf-java</artifactId>
+                                    <version>${neoforge.protobuf.version}</version>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <plugin>
@@ -165,6 +243,14 @@
 
                             <filters>
                                 <filter>
+                                    <artifact>org.xerial:sqlite-jdbc</artifact>
+                                    <excludes>
+                                        <!-- Retain the Java 8 base implementation, JNI names, all natives and licenses. -->
+                                        <exclude>module-info.class</exclude>
+                                        <exclude>META-INF/versions/**</exclude>
+                                    </excludes>
+                                </filter>
+                                <filter>
                                     <artifact>*:*</artifact>
                                     <excludes>
                                         <exclude>META-INF/*.SF</exclude>
@@ -243,6 +329,23 @@
             <artifactId>postgresql</artifactId>
             <version>42.7.4</version>
             <scope>compile</scope>
+        </dependency>
+        <!-- Drivers are loaded on demand by consumers, not by plugin startup. -->
+        <dependency>
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+            <version>${sqlite.version}</version>
+            <scope>compile</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.checkerframework</groupId>
+                    <artifactId>checker-qual</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.slf4j</groupId>
+                    <artifactId>slf4j-api</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
     </dependencies>
 </project>

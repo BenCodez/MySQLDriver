@@ -1,0 +1,103 @@
+name: NeoForge JDBC acceptance
+
+on:
+  workflow_call:
+    inputs:
+      artifact-id:
+        description: 'Run artifact containing the staged release assets'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      votingplugin_ref:
+        description: 'VotingPlugin commit to test with the provider'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dedicated-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: acceptance
+          MYSQL_USER: acceptance
+          MYSQL_PASSWORD: acceptance
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: BenCodez/VotingPlugin
+          # Candidate in VotingPlugin #1788. Update when the consumer's storage contract changes.
+          ref: ${{ inputs.votingplugin_ref || '8a7bd57cb61880d2caa555efbf7bf9f5dc30412c' }}
+          path: consumer
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            MySQLDriver/pom.xml
+            consumer/VotingPlugin/pom.xml
+      - name: Retrieve staged release assets
+        if: inputs.artifact-id != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          path: MySQLDriver/target/release
+          merge-multiple: true
+      - name: Build and stage provider for a manual consumer check
+        if: inputs.votingplugin_ref != ''
+        run: |
+          mvn -B -ntp -f MySQLDriver/pom.xml -DskipTests package
+          python3 .github/scripts/prepare-release.py
+      - name: Build VotingPlugin
+        run: mvn -B -ntp -f consumer/VotingPlugin/pom.xml -DskipTests package
+      - name: Install NeoForge 21.1.211 for Minecraft 1.21.1
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --show-error --silent --location --retry 3 --output installer.jar \
+            https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.211/neoforge-21.1.211-installer.jar
+          echo '8c88092ff8761e60331e09cc45fd1e0b78a2f281132e07f8a81ad21d1bf81a0b  installer.jar' | sha256sum -c -
+          mkdir -p installation
+          java -jar installer.jar --installServer installation
+      - name: Verify MySQL and SQLite across a dedicated server restart
+        env:
+          MYSQL_TEST_URL: jdbc:mysql://127.0.0.1:${{ job.services.mysql.ports['3306'] }}/acceptance?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=10000&socketTimeout=10000
+          MYSQL_TEST_USER: acceptance
+          MYSQL_TEST_PASSWORD: acceptance
+        run: |
+          python3 .github/tests/neoforge/acceptance.py "$RUNNER_TEMP/installation" \
+            MySQLDriver/target/release/NeoForge-MySQLDriver-*.jar consumer/VotingPlugin/target/VotingPlugin.jar \
+            "$RUNNER_TEMP/acceptance" --mysql
+      - name: Retain server and JDBC class-loading logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: neoforge-sqlite-logs
+          path: ${{ runner.temp }}/acceptance/boot-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Retain the verified mod pair
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-neoforge-mods
+          path: |
+            ${{ runner.temp }}/acceptance/mods/VotingPlugin.jar
+            ${{ runner.temp }}/acceptance/mods/NeoForge-MySQLDriver-*.jar
+          if-no-files-found: error
+          retention-days: 30
