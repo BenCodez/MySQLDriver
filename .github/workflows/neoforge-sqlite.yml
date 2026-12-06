@@ -64,3 +64,10 @@ jobs:
           path: ${{ runner.temp }}/acceptance/boot-*.log
           if-no-files-found: ignore
           retention-days: 7
+      - name: Retain the verified mod pair
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-neoforge-mods
+          path: ${{ runner.temp }}/acceptance/mods/*.jar
+          if-no-files-found: error
+          retention-days: 30

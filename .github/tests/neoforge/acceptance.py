@@ -61,7 +61,7 @@ def running_server(work, boot):
                 raise TimeoutError(f"VotingPlugin did not start; see {log_path}")
             with classes.open() as loaded:
                 source = next((line.strip() for line in loaded if " org.sqlite.JDBC source: " in line), "")
-            if "sqlite-jdbc-" not in source and "MySQLDriver-neoforge.jar" not in source:
+            if "/mods/MySQLDriver-neoforge.jar" not in source or "/META-INF/jarjar/sqlite-jdbc-" not in source:
                 raise AssertionError(f"Unexpected JDBC source in {classes}: {source!r}")
             print(source, flush=True)
             yield
