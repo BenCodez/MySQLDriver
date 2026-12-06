@@ -8,6 +8,9 @@ cd "${1:?Release asset directory required}"
 jar="MySQLDriver-${RELEASE_TAG#v}.jar"
 test -s "$jar"
 sha256sum --check --strict "$jar.sha256"
+sqlite="sqlite-jdbc-3.53.4.0.jar"
+test -s "$sqlite"
+sha256sum --check --strict "$sqlite.sha256"
 
 # Fail closed on lookup errors or any existing draft/published release. Never
 # clobber assets, delete releases, move tags, or silently replace a partial draft.
@@ -38,9 +41,9 @@ fi
 check_tag
 # --draft keeps even a partially failed upload unpublished. --verify-tag prevents
 # gh from creating a tag on the default branch if the intended tag is missing.
-gh release create "$RELEASE_TAG" "$jar" "$jar.sha256" \
+gh release create "$RELEASE_TAG" "$jar" "$jar.sha256" "$sqlite" "$sqlite.sha256" \
   --repo "$GH_REPO" --verify-tag --draft \
   --title "MySQLDriver ${RELEASE_TAG#v}" \
-  --notes "Built from commit $RELEASE_COMMIT. Verify the JAR with its accompanying SHA-256 checksum."
+  --notes "Built from commit $RELEASE_COMMIT. Verify each JAR with its accompanying SHA-256 checksum. The SQLite JDBC library is a separate optional runtime, not a server plugin."
 check_tag
 gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false
