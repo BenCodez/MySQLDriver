@@ -42,8 +42,9 @@ check_tag
 # --draft keeps even a partially failed upload unpublished. --verify-tag prevents
 # gh from creating a tag on the default branch if the intended tag is missing.
 gh release create "$RELEASE_TAG" "$jar" "$jar.sha256" "$mod" "$mod.sha256" \
-  --repo "$GH_REPO" --verify-tag --draft \
+  --repo "$GH_REPO" --verify-tag --draft --latest=false \
   --title "MySQLDriver ${RELEASE_TAG#v}" \
   --notes "Built from commit $RELEASE_COMMIT. Verify the JAR with its accompanying SHA-256 checksum."
 check_tag
-gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false
+# Older Velocity installers fetch /latest and verify the v1.0 checksum.
+gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --latest=false

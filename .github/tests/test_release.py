@@ -230,6 +230,8 @@ elif args[:2] != ['release', 'edit']:
         self.assertIn('--draft', create)
         self.assertIn('--verify-tag', create)
         self.assertIn('--draft=false', calls[-1])
+        self.assertIn('--latest=false', calls[-1])
+        self.assertIn('--latest=false', create)
         self.assertNotIn('--clobber', str(calls))
 
     def test_manual_release_creates_only_missing_exact_tag_at_built_commit(self):

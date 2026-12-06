@@ -14,9 +14,14 @@ missing or incompatible driver must be reported rather than changing storage.
 
 ## NeoForge 1.21.1
 
-Install `NeoForge-MySQLDriver-<version>.jar` in the server's `mods/` directory
-and restart with Java 21. This artifact supplies SQLite JDBC to mods such as
-VotingPlugin. The Bukkit and proxy plugin goes in `plugins/` on those platforms.
+On a Minecraft 1.21.1 dedicated server running NeoForge and Java 21, put
+`NeoForge-MySQLDriver-<version>.jar` alongside VotingPlugin in `mods/` and
+restart. This mod supplies SQLite JDBC. The separate `MySQLDriver-<version>.jar`
+supplies all four drivers on Bukkit and proxies and belongs in `plugins/`.
+
+The published v1.0 release predates NeoForge support. Until the first release
+with a NeoForge asset, the [PR builds](https://github.com/BenCodez/MySQLDriver/actions/workflows/release.yml)
+provide the tested pair in the `verified-neoforge-mods` artifact.
 
 The NeoForge mod ID is `mysqldriver`. Its `lowcodefml` descriptor registers a
 mod with no Java entry point. NeoForge discovers the original Xerial JAR through
@@ -40,25 +45,26 @@ workflow stages those files as `MySQLDriver-<version>.jar` and
 
 ## Versioned GitHub releases
 
-Before the first release, a repository administrator should enable **Settings →
+Before publishing, a repository administrator should enable **Settings →
 General → Releases → Enable release immutability**. See GitHub's
 [immutable release setup guide](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes).
 This is a repository setting, not something this workflow enables. It applies to
 future published releases, so enable it before publishing. Restrict release tag
 creation to trusted maintainers using the repository's chosen tag rules.
 
-1. Choose a new stable version (`1.0`, `1.1` or `1.0.1`, for example). Update the
+1. Choose a fresh stable version (this branch uses `1.1`). Update the
    version in `MySQLDriver/pom.xml`, `Resources/plugin.yml`, `Resources/bungee.yml`
    (both under `MySQLDriver/`), and the Velocity `@Plugin` annotation in
    `MySQLDriver/src/com/bencodez/mysqldriver/velocity/MySQLDriverVelocity.java`.
-2. Merge the reviewed commit after the **Build and release / build** check passes.
+2. Merge the reviewed commit after the build, NeoForge dedicated-server check,
+   and Windows and Linux ARM64 JDBC checks pass.
 3. On GitHub, open **Actions → Build and release → Run workflow**. Leave the
    branch set to **master**, enter the same version **without** the `v` prefix
-   (for example, `1.0` for the current version), and click **Run workflow**.
-   The button is available once this workflow is merged into `master`.
+   (for example, `1.1`), and click **Run workflow**.
 4. The workflow validates the branch and version, builds and verifies the actual
    plugin and NeoForge JARs, stages both JARs and their checksums, and retains
-   the files as a run artifact for 30 days. A separate publishing job creates
+   the files as a run artifact for 30 days. A dedicated NeoForge server and the
+   native JDBC checks run against these staged files. After they pass, the publishing job creates
    `v<version>` at the exact built commit, uploads the staged files to a draft
    release, checks the tag again, and only
    then publishes. Watch that run finish, then find the assets under **Releases**.
@@ -80,8 +86,8 @@ builds cannot. Write permission is granted only to the publishing job.
 You can still create and push a new tag pointing to the reviewed commit:
 
 ```sh
-git tag -a v1.0 -m "MySQLDriver 1.0" <commit>
-git push origin v1.0
+git tag -a v1.1 -m "MySQLDriver 1.1" <commit>
+git push origin v1.1
 ```
 
 That tag push uses the same build, verification and draft-then-publish flow. Both
@@ -91,8 +97,13 @@ do not start another tag-push workflow, so the manual run publishes its own asse
 ### Consumers
 
 Pin the versioned release asset URL and the SHA-256 of that release together.
-Avoid `latest` URLs or Jenkins `lastSuccessfulBuild` URLs when pinning a digest.
-For example, after publishing `v1.0`, the asset path is
+The workflow publishes each new version by tag and leaves GitHub’s **Latest**
+release on v1.0 for existing VotingPlugin Velocity installations. Those installers
+select the latest plugin asset and trust the v1.0 checksum. Keep v1.0 as Latest
+while supporting those clients. New installers can adopt the versioned 1.1
+asset and its approved checksum independently.
+For new integrations, use an immutable asset URL with its matching digest.
+For example, the published `v1.0` asset path is
 `https://github.com/BenCodez/MySQLDriver/releases/download/v1.0/MySQLDriver-1.0.jar`.
 Download the matching `.jar.sha256` file and run:
 
@@ -109,7 +120,8 @@ tag was already created, the job reuses it only when it still points to that
 commit. Starting a new manual run builds the currently selected `master` commit
 and will reject an existing tag for another commit. If creation/upload/publishing
 failed after making a draft, inspect that draft and the run artifact first. A maintainer can finish uploading the exact
-retained files and publish it, or delete only the incomplete **draft** (keep the
+retained files and publish it with **Set as the latest release** cleared, or
+delete only the incomplete **draft** (keep the
 tag) before rerunning the failed publishing job. Do not publish a partial draft.
 If the release is already published, leave it untouched; a retry deliberately
 stops. Fixes require a new version and tag. Rebuilding a tag later is not guaranteed

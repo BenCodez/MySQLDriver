@@ -1,0 +1,57 @@
+name: Packaged JDBC natives
+
+on:
+  workflow_call:
+    inputs:
+      artifact-id:
+        description: 'Immutable artifact ID of the staged release JARs and checksums'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native-sql:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            native: org/sqlite/native/Windows/x86_64/sqlitejdbc.dll
+          - os: ubuntu-24.04-arm
+            native: org/sqlite/native/Linux/aarch64/libsqlitejdbc.so
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          path: release-assets
+          merge-multiple: true
+      - name: Verify native loading and transactions on the staged release JARs
+        working-directory: release-assets
+        shell: bash
+        env:
+          NATIVE_ENTRY: ${{ matrix.native }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          sha256sum -c *.jar.sha256
+          mod=(NeoForge-MySQLDriver-*.jar)
+          plugin=(MySQLDriver-*.jar)
+          [[ ${#plugin[@]} == 1 && ${#mod[@]} == 1 ]]
+          jar xf "${mod[0]}" META-INF/jarjar
+          nested=(META-INF/jarjar/sqlite-jdbc-*.jar)
+          [[ ${#nested[@]} == 1 ]]
+          sha256sum "${mod[0]}" "${plugin[0]}" "${nested[0]}"
+          probe=../.github/tests/jdbc/NativeJdbcProbe.java
+          java -cp "${plugin[0]}" "$probe" plugin "${plugin[0]}" "$NATIVE_ENTRY"
+          java -cp "${nested[0]}" "$probe" sqlite "${nested[0]}" "$NATIVE_ENTRY"

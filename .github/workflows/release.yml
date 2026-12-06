@@ -62,11 +62,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  neoforge:
+    needs: build
+    uses: ./.github/workflows/neoforge-sqlite.yml
+    with:
+      artifact-id: ${{ needs.build.outputs.artifact-id }}
+
+  native-jdbc:
+    needs: build
+    uses: ./.github/workflows/jdbc-natives.yml
+    with:
+      artifact-id: ${{ needs.build.outputs.artifact-id }}
+
   release:
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
-    needs: build
+    needs: [build, neoforge, native-jdbc]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

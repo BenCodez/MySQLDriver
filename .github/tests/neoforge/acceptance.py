@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import socket
@@ -12,6 +13,10 @@ import sqlite3
 import subprocess
 import time
 import uuid
+
+
+NEOFORGE_ARGS = "@libraries/net/neoforged/neoforge/21.1.211/unix_args.txt"
+STARTED = "VotingPlugin NeoForge started; reward replay active; proxy delivery active"
 
 
 def local_ports():
@@ -41,27 +46,26 @@ def write_config(work, game_port, backend_port, proxy_port):
 
 
 @contextlib.contextmanager
-def running_server(work, boot):
+def running_server(work, boot, driver):
     log_path = work / f"boot-{boot}.log"
-    launch_args = "@libraries/net/neoforged/neoforge/21.1.211/unix_args.txt"
     with log_path.open("w") as log:
         classes = work / f"boot-{boot}-classes.log"
         server = subprocess.Popen(["java", "-Xms512m", "-Xmx1800m",
-                                   f"-Xlog:class+load=info:file={classes.name}", launch_args, "nogui"],
+                                   f"-Xlog:class+load=info:file={classes.name}", NEOFORGE_ARGS, "nogui"],
                                   cwd=work, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 300
             while time.monotonic() < deadline:
                 if server.poll() is not None:
                     raise RuntimeError(f"Server exited during startup; see {log_path}")
-                if "VotingPlugin NeoForge started; reward replay active; proxy delivery active" in log_path.read_text():
+                if STARTED in log_path.read_text():
                     break
                 time.sleep(0.5)
             else:
                 raise TimeoutError(f"VotingPlugin did not start; see {log_path}")
             with classes.open() as loaded:
                 source = next((line.strip() for line in loaded if " org.sqlite.JDBC source: " in line), "")
-            if "/mods/MySQLDriver-neoforge.jar" not in source or "/META-INF/jarjar/sqlite-jdbc-" not in source:
+            if f"/mods/{driver.name}%" not in source or "/META-INF/jarjar/sqlite-jdbc-" not in source:
                 raise AssertionError(f"Unexpected JDBC source in {classes}: {source!r}")
             print(source, flush=True)
             yield
@@ -74,6 +78,28 @@ def running_server(work, boot):
             if server.poll() is None:
                 server.kill()
                 server.wait()
+
+
+def check_missing_provider(work, libraries, votingplugin):
+    server = work / "without-provider"
+    server.mkdir()
+    (server / "libraries").symlink_to(libraries, target_is_directory=True)
+    mods = server / "mods"
+    mods.mkdir()
+    shutil.copyfile(votingplugin, mods / votingplugin.name)
+    config = write_config(server, *local_ports())
+    log_path = work / "boot-without-provider.log"
+    with log_path.open("w") as log:
+        # Minecraft can exit normally after reporting a server-thread startup failure.
+        subprocess.run(["java", "-Xms512m", "-Xmx1800m", NEOFORGE_ARGS, "nogui"],
+                       cwd=server, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=300)
+    output = log_path.read_text()
+    if ("SQLite JDBC is unavailable. Install the MySQLDriver NeoForge mod" not in output
+            or "ClassNotFoundException: org.sqlite.JDBC" not in output or STARTED in output):
+        raise AssertionError(f"Expected VotingPlugin to stop for a missing SQLite provider; see {log_path}")
+    if (config / "VotingPlugin.db").exists():
+        raise AssertionError("VotingPlugin created its database without the SQLite provider")
+    print("Missing driver reported on a clean server before database creation.", flush=True)
 
 
 def check_votes(config, player_id, expected):
@@ -95,17 +121,19 @@ def check_votes(config, player_id, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("installation", type=Path, help="directory populated by the official NeoForge installer")
-    parser.add_argument("driver", type=Path, help="MySQLDriver-neoforge.jar")
+    parser.add_argument("driver", type=Path, help="staged NeoForge-MySQLDriver-<version>.jar release asset")
     parser.add_argument("votingplugin", type=Path, help="VotingPlugin mod jar without SQLite")
-    parser.add_argument("work", type=Path, help="new directory for this run and both server logs")
+    parser.add_argument("work", type=Path, help="new directory for this run and its server logs")
     args = parser.parse_args()
+    if not re.fullmatch(r"NeoForge-MySQLDriver-[0-9]+\.[0-9]+(?:\.[0-9]+)?\.jar", args.driver.name):
+        parser.error("pass the staged NeoForge-MySQLDriver-<version>.jar release asset")
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=False)
     libraries = (args.installation / "libraries").resolve(strict=True)
     (work / "libraries").symlink_to(libraries, target_is_directory=True)
     mods = work / "mods"
     mods.mkdir()
-    driver = mods / "MySQLDriver-neoforge.jar"
+    driver = mods / args.driver.name
     votingplugin = mods / "VotingPlugin.jar"
     for source, installed in ((args.driver, driver), (args.votingplugin, votingplugin)):
         shutil.copyfile(source, installed)
@@ -122,13 +150,14 @@ def main():
     first, second = str(uuid.uuid4()), str(uuid.uuid4())
     send = ["java", "-cp", classpath, "SendVotes", str(config), str(backend_port), str(proxy_port), player_id]
 
-    with running_server(work, 1):
+    with running_server(work, 1, driver):
         subprocess.run([*send, first], check=True, timeout=45)
         check_votes(config, player_id, [first])
-    with running_server(work, 2):
+    with running_server(work, 2, driver):
         check_votes(config, player_id, [first])
         subprocess.run([*send, first, second], check=True, timeout=60)
     check_votes(config, player_id, [first, second])
+    check_missing_provider(work, libraries, votingplugin)
     print(f"SQLite persisted both votes across restart and deduplicated the replay. Server logs: {work}")
 
 
