@@ -12,10 +12,18 @@ identity). Prefer an already available platform SQLite driver; installing this
 plugin is optional for servers that already provide a compatible driver. A
 missing or incompatible driver must be reported rather than changing storage.
 
-NeoForge/Fabric require their own loader-compatible provider and are not covered
-by these Bukkit/proxy descriptors. Do not install the Bukkit/proxy JAR as a mod.
-A loader-specific SQLite provider belongs in this repository, with real-server
-acceptance before any consumer advertises mod-loader support.
+## NeoForge 1.21.1
+
+Install `NeoForge-MySQLDriver-<version>.jar` in the server's `mods/` directory
+and restart with Java 21. This artifact supplies SQLite JDBC to mods such as
+VotingPlugin. The Bukkit and proxy plugin goes in `plugins/` on those platforms.
+
+The NeoForge mod ID is `mysqldriver`. Its `lowcodefml` descriptor registers a
+mod with no Java entry point. NeoForge discovers the original Xerial JAR through
+its Jar-in-Jar metadata. Consumer mods can load `org.sqlite.JDBC` and open a
+`jdbc:sqlite:` connection through their own class loader. Xerial extracts the
+native library on the first connection. The mod contains the driver and its
+native libraries, so the database can start offline.
 
 ## Build
 
@@ -25,10 +33,10 @@ Use JDK 21 and Maven 3.9:
 mvn --batch-mode --no-transfer-progress -f MySQLDriver/pom.xml clean verify
 ```
 
-The shaded plugin is `MySQLDriver/target/MySQLDriver.jar`. Its name and the normal
-Maven build are unchanged for Jenkins and existing consumers. The release workflow
-copies that exact file to a versioned filename; it does not rebuild or repackage
-it in the publishing job.
+The build produces `MySQLDriver/target/MySQLDriver.jar` for Bukkit and proxies
+and `MySQLDriver/target/MySQLDriver-neoforge.jar` for NeoForge. The release
+workflow stages those files as `MySQLDriver-<version>.jar` and
+`NeoForge-MySQLDriver-<version>.jar`, each with its own SHA-256 checksum.
 
 ## Versioned GitHub releases
 
@@ -49,10 +57,10 @@ creation to trusted maintainers using the repository's chosen tag rules.
    (for example, `1.0` for the current version), and click **Run workflow**.
    The button is available once this workflow is merged into `master`.
 4. The workflow validates the branch and version, builds and verifies the actual
-   shaded JAR, stages `MySQLDriver-<version>.jar` and
-   `MySQLDriver-<version>.jar.sha256`, and retains that exact pair as a run artifact
-   for 30 days. A separate publishing job creates `v<version>` at the exact built
-   commit, uploads both files to a draft release, checks the tag again, and only
+   plugin and NeoForge JARs, stages both JARs and their checksums, and retains
+   the files as a run artifact for 30 days. A separate publishing job creates
+   `v<version>` at the exact built commit, uploads the staged files to a draft
+   release, checks the tag again, and only
    then publishes. Watch that run finish, then find the assets under **Releases**.
 
 No local Git commands or extra token secret are needed for the web flow. It uses

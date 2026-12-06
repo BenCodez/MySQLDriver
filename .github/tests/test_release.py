@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,8 @@ class PrepareReleaseTest(unittest.TestCase):
         self.project.mkdir()
         (self.project / 'target').mkdir()
         (self.project / 'pom.xml').write_text(
-            '<project xmlns="http://maven.apache.org/POM/4.0.0"><version>1.0</version></project>'
+            '<project xmlns="http://maven.apache.org/POM/4.0.0"><version>1.0</version>'
+            '<properties><sqlite.version>3.53.4.0</sqlite.version></properties></project>'
         )
         self.entries = {entry: b'bytecode' for entry in PREPARE['PLUGIN_CLASSES']}
         self.entries.update({name.replace('.', '/') + '.class': b'bytecode' for name in PREPARE['DRIVERS']})
@@ -34,11 +36,30 @@ class PrepareReleaseTest(unittest.TestCase):
             'bungee.yml': b'name: MySQLDriver\nversion: "1.0"\n',
             'velocity-plugin.json': b'{"id":"mysqldriver","version":"1.0"}',
         })
+        self.nested = 'META-INF/jarjar/sqlite-jdbc-3.53.4.0.jar'
+        library = {
+            'identifier': {'group': 'org.xerial', 'artifact': 'sqlite-jdbc'},
+            'version': {'artifactVersion': '3.53.4.0', 'range': '[3.53.4.0]'},
+            'path': self.nested,
+        }
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, 'w') as jar:
+            for name, data in self.entries.items():
+                if name.startswith(('org/sqlite/', 'META-INF/maven/org.xerial/')):
+                    jar.writestr(name, data)
+        self.mod_entries = {
+            'META-INF/neoforge.mods.toml': b'[[mods]]\nmodId="mysqldriver"\nversion="1.0"\n',
+            'META-INF/jarjar/metadata.json': json.dumps({'jars': [library]}),
+            self.nested: payload.getvalue(),
+        }
 
     def prepare(self, tag='v1.0'):
         with zipfile.ZipFile(self.project / 'target/MySQLDriver.jar', 'w') as jar:
             for name, data in self.entries.items():
                 jar.writestr(name, data)
+        with zipfile.ZipFile(self.project / 'target/MySQLDriver-neoforge.jar', 'w') as mod:
+            for name, data in self.mod_entries.items():
+                mod.writestr(name, data)
         return PREPARE['prepare'](self.project, tag)
 
     def test_manual_release_uses_master_and_exact_version(self):
@@ -76,6 +97,16 @@ class PrepareReleaseTest(unittest.TestCase):
         self.assertEqual(artifact.read_bytes(), (self.project / 'target/MySQLDriver.jar').read_bytes())
         self.assertEqual(artifact.with_suffix('.jar.sha256').read_text(),
                          hashlib.sha256(artifact.read_bytes()).hexdigest() + '  MySQLDriver-1.0.jar\n')
+        mod = artifact.with_name('NeoForge-MySQLDriver-1.0.jar')
+        self.assertEqual(mod.read_bytes(), (self.project / 'target/MySQLDriver-neoforge.jar').read_bytes())
+        self.assertEqual(mod.with_suffix('.jar.sha256').read_text(),
+                         hashlib.sha256(mod.read_bytes()).hexdigest() + '  ' + mod.name + '\n')
+
+    def test_missing_nested_driver_stops_release_staging(self):
+        del self.mod_entries[self.nested]
+        with self.assertRaises(KeyError):
+            self.prepare()
+        self.assertFalse((self.project / 'target/release').exists())
 
     def test_branch_build_checks_assets_without_a_tag(self):
         self.assertTrue(self.prepare('').is_file())
@@ -131,9 +162,10 @@ class PublishReleaseTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
-        jar = self.directory / 'MySQLDriver-1.0.jar'
-        jar.write_bytes(b'exact-build-output')
-        jar.with_suffix('.jar.sha256').write_text(hashlib.sha256(jar.read_bytes()).hexdigest() + '  ' + jar.name + '\n')
+        for name in ('MySQLDriver-1.0.jar', 'NeoForge-MySQLDriver-1.0.jar'):
+            jar = self.directory / name
+            jar.write_bytes(b'exact-build-output')
+            jar.with_suffix('.jar.sha256').write_text(hashlib.sha256(jar.read_bytes()).hexdigest() + '  ' + name + '\n')
         self.log = self.directory / 'calls.jsonl'
         self.stub = self.directory / 'gh'
         self.stub.write_text('''#!/usr/bin/env python3
@@ -187,12 +219,13 @@ elif args[:2] != ['release', 'edit']:
         calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
         return result, calls
 
-    def test_success_uploads_both_assets_as_draft_before_publish(self):
+    def test_success_uploads_both_jars_and_checksums_as_draft_before_publish(self):
         result, calls = self.run_publish()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([args[0] for args in calls], ['api', 'api', 'release', 'api', 'release'])
         create = calls[2]
-        self.assertEqual(create[:5], ['release', 'create', 'v1.0', 'MySQLDriver-1.0.jar', 'MySQLDriver-1.0.jar.sha256'])
+        self.assertEqual(create[:7], ['release', 'create', 'v1.0', 'MySQLDriver-1.0.jar', 'MySQLDriver-1.0.jar.sha256',
+                                      'NeoForge-MySQLDriver-1.0.jar', 'NeoForge-MySQLDriver-1.0.jar.sha256'])
         self.assertIn('--draft', create)
         self.assertIn('--verify-tag', create)
         self.assertIn('--draft=false', calls[-1])

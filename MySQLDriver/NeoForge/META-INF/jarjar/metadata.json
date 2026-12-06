@@ -1,0 +1,10 @@
+{
+  "jars": [
+    {
+      "identifier": { "group": "org.xerial", "artifact": "sqlite-jdbc" },
+      "version": { "range": "[${sqlite.version}]", "artifactVersion": "${sqlite.version}" },
+      "path": "META-INF/jarjar/sqlite-jdbc-${sqlite.version}.jar",
+      "isObfuscated": false
+    }
+  ]
+}
