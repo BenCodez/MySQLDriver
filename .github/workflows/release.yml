@@ -74,11 +74,17 @@ jobs:
     with:
       artifact-id: ${{ needs.build.outputs.artifact-id }}
 
+  velocity-mysql:
+    needs: build
+    uses: ./.github/workflows/velocity-mysql.yml
+    with:
+      artifact-id: ${{ needs.build.outputs.artifact-id }}
+
   release:
     if: >-
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
-    needs: [build, neoforge, native-jdbc]
+    needs: [build, neoforge, native-jdbc, velocity-mysql]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
