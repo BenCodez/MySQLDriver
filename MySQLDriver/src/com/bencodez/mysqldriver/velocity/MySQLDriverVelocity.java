@@ -8,7 +8,7 @@ import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
 
-@Plugin(id = "mysqldriver", name = "MySQLDriver", version = "1.0", description = "Plugin containg mysql driver for velocity", authors = {
+@Plugin(id = "mysqldriver", name = "MySQLDriver", version = "1.1", description = "Provides MySQL, MariaDB, PostgreSQL and SQLite JDBC drivers", authors = {
 		"BenCodez" })
 public class MySQLDriverVelocity {
 	@SuppressWarnings("unused")

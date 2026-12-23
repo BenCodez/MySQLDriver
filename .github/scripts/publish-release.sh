@@ -6,8 +6,11 @@ set -euo pipefail
 [[ "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid commit SHA' >&2; exit 1; }
 cd "${1:?Release asset directory required}"
 jar="MySQLDriver-${RELEASE_TAG#v}.jar"
-test -s "$jar"
-sha256sum --check --strict "$jar.sha256"
+mod="NeoForge-MySQLDriver-${RELEASE_TAG#v}.jar"
+for artifact in "$jar" "$mod"; do
+  test -s "$artifact"
+  sha256sum --check --strict "$artifact.sha256"
+done
 
 # Fail closed on lookup errors or any existing draft/published release. Never
 # clobber assets, delete releases, move tags, or silently replace a partial draft.
@@ -38,9 +41,10 @@ fi
 check_tag
 # --draft keeps even a partially failed upload unpublished. --verify-tag prevents
 # gh from creating a tag on the default branch if the intended tag is missing.
-gh release create "$RELEASE_TAG" "$jar" "$jar.sha256" \
-  --repo "$GH_REPO" --verify-tag --draft \
+gh release create "$RELEASE_TAG" "$jar" "$jar.sha256" "$mod" "$mod.sha256" \
+  --repo "$GH_REPO" --verify-tag --draft --latest=false \
   --title "MySQLDriver ${RELEASE_TAG#v}" \
   --notes "Built from commit $RELEASE_COMMIT. Verify the JAR with its accompanying SHA-256 checksum."
 check_tag
-gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false
+# Older Velocity installers fetch /latest and verify the v1.0 checksum.
+gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --draft=false --latest=false
